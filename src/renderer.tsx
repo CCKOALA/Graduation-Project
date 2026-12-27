@@ -59,8 +59,8 @@ const formatSeconds = (seconds: number): string => {
 const App = () => {
   const [selectedFile, setSelectedFile] = useState<string | null>(null);
   const [isProcessing, setIsProcessing] = useState(false);
-  const [statusMsg, setStatusMsg] = useState('');
-  const [segments, setSegments] = useState<TranscriptionSegment[]>([]);
+  const [statusMsg, setStatusMsg] = useState('');  //狀態訊息
+  const [segments, setSegments] = useState<TranscriptionSegment[]>([]);  //Whisper的逐字稿
   
   // 影片 Metadata 狀態
   const [videoResolution, setVideoResolution] = useState<string>('解析度計算中...');
@@ -73,19 +73,19 @@ const App = () => {
   
   const wsRegionsRef = useRef<any>(null);
 
-  const [selectedFillers, setSelectedFillers] = useState<Record<string, boolean>>({});
-  const [editMode, setEditMode] = useState<'cut' | 'mute'>('cut');
-  const [bufferTime, setBufferTime] = useState<number>(0.15); 
-  const [videoDuration, setVideoDuration] = useState<number>(0);
-  const [currentTime, setCurrentTime] = useState<number>(0);
+  const [selectedFillers, setSelectedFillers] = useState<Record<string, boolean>>({}); //哪些贅詞被勾選
+  const [editMode, setEditMode] = useState<'cut' | 'mute'>('cut');  //切除或靜音
+  const [bufferTime, setBufferTime] = useState<number>(0.15);  //緩衝時間，預設 0.15
+  const [videoDuration, setVideoDuration] = useState<number>(0); //影片總長度
+  const [currentTime, setCurrentTime] = useState<number>(0); //目前播放位置
 
-  const [editableRemovals, setEditableRemovals] = useState<{ start: number; end: number; word: string }[]>([]);
+  const [editableRemovals, setEditableRemovals] = useState<{ start: number; end: number; word: string }[]>([]);  //使用者可編輯的待刪除區段
 
-  const [customFillers, setCustomFillers] = useState<string[]>(() => readStoredList('customFillers'));
-  const [removedBuiltin, setRemovedBuiltin] = useState<string[]>(() => readStoredList('removedBuiltinFillers'));
+  const [customFillers, setCustomFillers] = useState<string[]>(() => readStoredList('customFillers'));  //自訂詞
+  const [removedBuiltin, setRemovedBuiltin] = useState<string[]>(() => readStoredList('removedBuiltinFillers'));  //被移除的內建詞
   const [newFiller, setNewFiller] = useState('');
 
-  useEffect(() => {
+  useEffect(() => {  //自訂詞、被移除的詞一有變動，就存進 localStorage，所以下次開啟還在
     try {
       localStorage.setItem('customFillers', JSON.stringify(customFillers));
       localStorage.setItem('removedBuiltinFillers', JSON.stringify(removedBuiltin));
@@ -103,7 +103,7 @@ const App = () => {
     [customFillers, removedBuiltin]
   );
 
-  const handleAddFiller = () => {
+  const handleAddFiller = () => {  //新增贅詞：不能空白、不能超過 10 字，如果是被移除過的內建詞就直接還原，已經存在就提示
     const word = newFiller.trim();
     if (!word) return;
     if (word.length > 10) {
@@ -124,7 +124,7 @@ const App = () => {
     setNewFiller('');
   };
 
-  const handleRemoveFiller = (word: string) => {
+  const handleRemoveFiller = (word: string) => {  //移除詞：內建詞記入「已移除」，自訂詞直接刪掉，並清掉它的勾選
     if (builtinFillerWords.includes(word)) {
       setRemovedBuiltin((prev) => (prev.includes(word) ? prev : [...prev, word]));
     } else {
@@ -137,9 +137,9 @@ const App = () => {
     });
   };
 
-  const handleRestoreBuiltin = () => setRemovedBuiltin([]);
+  const handleRestoreBuiltin = () => setRemovedBuiltin([]);  //一鍵還原所有被移除的內建贅詞
   
-  const calculatedIntervals = useMemo(() => {
+  const calculatedIntervals = useMemo(() => {  //只在相依的資料改變時才重算，沒變就用上次結果
     if (segments.length === 0 || videoDuration === 0) return { removals: [], stats: [] };
 
     const activeWords = Object.entries(selectedFillers)
@@ -150,7 +150,7 @@ const App = () => {
     const statsMap: Record<string, { count: number, timestamps: number[] }> = {};
 
     const fillerPattern = fillerWords.length > 0 ? fillerWords.map(escapeRegExp).join('|') : '(?!)'; // (?!) 永遠不會匹配，避免清單全空時出錯
-    const fillerRegex = new RegExp(`(${fillerPattern})`, 'g');
+    const fillerRegex = new RegExp(`(${fillerPattern})`, 'g');  //把詞庫組成比對規則
 
     // 登記一個贅詞，並依勾選狀態加入待處理區間
     const registerMatch = (word: string, wordStart: number, wordEnd: number) => {
@@ -161,7 +161,7 @@ const App = () => {
       statsMap[word].timestamps.push(wordStart);
 
       if (activeWords.includes(word)) {
-        const start = Math.max(0, wordStart - bufferTime);
+        const start = Math.max(0, wordStart - bufferTime);  //對勾選的詞加上前後緩衝
         const end = Math.min(videoDuration, wordEnd + bufferTime);
         if (end > start) {
           rawRemovalIntervals.push({ start, end, word });
@@ -174,14 +174,14 @@ const App = () => {
 
       if (realTokens.length > 0) {
         // 優先使用 Whisper 的 token 時間：把 token 串成全文，並記錄每個字屬於哪個 token
-        let fullText = '';
+        let fullText = '';  //把每句的 token 串成全文，建立「第幾個字屬於哪個 token」的對照表
         const charToToken: number[] = [];
         realTokens.forEach((t, ti) => {
           for (let k = 0; k < t.text.length; k++) charToToken.push(ti);
           fullText += t.text;
         });
 
-        const tokenRegex = new RegExp(fillerRegex.source, 'g');
+        const tokenRegex = new RegExp(fillerRegex.source, 'g'); //比對到贅詞後，回查 token，取得精準時間
         let m: RegExpExecArray | null;
         while ((m = tokenRegex.exec(fullText)) !== null) {
           const first = realTokens[charToToken[m.index]];
@@ -226,7 +226,7 @@ const App = () => {
       return { removals: [], stats: fillerStats };
     }
 
-    rawRemovalIntervals.sort((a, b) => a.start - b.start);
+    rawRemovalIntervals.sort((a, b) => a.start - b.start);  //排序後合併重疊的區段
 
     const mergedRemovals: { start: number; end: number; word: string }[] = [];
     let current = { ...rawRemovalIntervals[0] };
@@ -248,13 +248,13 @@ const App = () => {
     return { removals: mergedRemovals, stats: fillerStats };
   }, [segments, selectedFillers, bufferTime, videoDuration, fillerWords]);
 
-  const fillerStats = calculatedIntervals.stats;
-
-  useEffect(() => {
+  const fillerStats = calculatedIntervals.stats;  //取出統計表，給畫面顯示
+  //自動算出初稿，交給使用者修改，再依修改後的版本算出保留清單
+  useEffect(() => {  //自動算好的區段，同步給可編輯的版本
     setEditableRemovals(calculatedIntervals.removals);
   }, [calculatedIntervals.removals]);
 
-  const finalRetentions = useMemo(() => {
+  const finalRetentions = useMemo(() => {  //反推出要保留的區段
     if (videoDuration === 0) return [];
     if (editableRemovals.length === 0) return [{ start: 0, end: videoDuration }];
 
@@ -276,7 +276,7 @@ const App = () => {
     return retentions;
   }, [editableRemovals, videoDuration]);
 
-  useEffect(() => {
+  useEffect(() => {  //統計表出現新詞時，設定它的預設勾選：在預設清單裡、或是自訂詞，就預設勾選
   if (fillerStats.length === 0) return;
   setSelectedFillers((prev) => {
     const next = { ...prev };
@@ -292,14 +292,14 @@ const App = () => {
   });
 }, [fillerStats, customFillers]);
 
-  const handleToggleFiller = (word: string) => {
+  const handleToggleFiller = (word: string) => {  //點一個詞，切換勾選與否
     setSelectedFillers(prev => ({
       ...prev,
       [word]: !prev[word]
     }));
   };
 
-  const handleSelectAll = (select: boolean) => {
+  const handleSelectAll = (select: boolean) => {  //全選或全不選
     const updated: Record<string, boolean> = {};
     fillerStats.forEach(stat => {
       updated[stat.word] = select;
@@ -307,7 +307,7 @@ const App = () => {
     setSelectedFillers(updated);
   };
 
-  const handleExecuteDeletion = async () => {
+  const handleExecuteDeletion = async () => {  //匯出與跳轉
     if (!selectedFile) return;
 
     const modeName = editMode === 'cut' ? '切除模式' : '靜音模式';
@@ -335,7 +335,7 @@ const App = () => {
     setIsProcessing(false);
   };
 
-  const handleSeek = (seconds: number) => {
+  const handleSeek = (seconds: number) => {  //把影片跳到指定秒數並播放，給播放預覽用
     if (!videoRef.current) return;
     try {
       if (isNaN(seconds)) return;
@@ -346,7 +346,7 @@ const App = () => {
     }
   };
 
-  const handleSelectVideo = async () => {
+  const handleSelectVideo = async () => {  //請主程序開檔案視窗，拿回路徑，並清空舊資料
   if (isProcessing) return;
   const filePath = await window.electronAPI.selectVideo();
   if (filePath) {
@@ -362,7 +362,7 @@ const App = () => {
   }
 };
 
-  const handleExtractAudio = async () => {
+  const handleExtractAudio = async () => {  //先呼叫 extractAudio 抽音訊，成功再呼叫 transcribeAudio 辨識，結果轉成繁體後存進 segments
     if (!selectedFile) return;
     setIsProcessing(true);
     setSegments([]);
@@ -391,7 +391,7 @@ const App = () => {
     setIsProcessing(false);
   };
 
-    const videoSrc = selectedFile
+    const videoSrc = selectedFile  //把路徑組成 atom:/// 網址
     ? `atom:///${selectedFile
         .replace(/\\/g, '/')
         .split('/')
@@ -399,7 +399,7 @@ const App = () => {
         .join('/')}`
     : '';
 
-  useEffect(() => {
+  useEffect(() => {  //影片載入後，建立波形與時間軸、讀出長度與解析度、讓波形和影片同步、更新目前播放位置
     if (videoRef.current && waveformRef.current && timelineRef.current && videoSrc) {
       const wsRegions = RegionsPlugin.create();
       wsRegionsRef.current = wsRegions;
@@ -447,7 +447,7 @@ const App = () => {
       wavesurferRef.current.load(videoSrc);
 
       wsRegions.on('region-updated', (region) => {
-        const index = parseInt(region.id.replace('region-', ''));
+        const index = parseInt(region.id.replace('region-', ''));  //使用者拖曳紅色區塊時，更新 editableRemovals
         if (!isNaN(index)) {
           setEditableRemovals(prev => prev.map((item, i) => {
             if (i === index) {
@@ -491,7 +491,7 @@ const App = () => {
       const removalsRef = useRef(calculatedIntervals.removals);
       removalsRef.current = calculatedIntervals.removals;
 
-      const rebuildRegions = () => {
+      const rebuildRegions = () => {  //把待刪除區段畫成紅色區塊，可拖曳、縮放
         const regions = wsRegionsRef.current;
         if (!regions) return;
         regions.clearRegions();
@@ -767,7 +767,7 @@ const App = () => {
   );
 };
 
-const container = document.getElementById('root');
+const container = document.getElementById('root'); //找到網頁裡 id 是 root 的位置，把 App 畫面放進去，這就是畫面端的入口
 if (container) {
   const root = createRoot(container);
   root.render(<App />);
