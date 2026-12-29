@@ -7,7 +7,7 @@ import * as fs from 'fs';
 declare const MAIN_WINDOW_WEBPACK_ENTRY: string;
 declare const MAIN_WINDOW_PRELOAD_WEBPACK_ENTRY: string;
 
-// 賦予 atom 協議影片串流 (Stream) 的權限
+//  atom 協議影片串流 (Stream) 的權限
 protocol.registerSchemesAsPrivileged([
   { scheme: 'atom', privileges: { standard: true, secure: true, supportFetchAPI: true, stream: true, bypassCSP: true, corsEnabled: true } }
 ]);
@@ -16,7 +16,7 @@ if (require('electron-squirrel-startup')) {
   app.quit();
 }
 
-const resourceRoot = app.isPackaged ? process.resourcesPath : process.cwd();
+const resourceRoot = app.isPackaged ? process.resourcesPath : process.cwd();  //找 bin 資料夾、檢查有沒有音軌
 const binPath = (...p: string[]) => path.join(resourceRoot, 'bin', ...p);
 
 const hasAudioStream = (ffmpegExec: string, videoPath: string): Promise<boolean> =>
@@ -31,7 +31,7 @@ const hasAudioStream = (ffmpegExec: string, videoPath: string): Promise<boolean>
     );
   });
 
-const createWindow = (): void => {
+const createWindow = (): void => {  //建立程式視窗
   const mainWindow = new BrowserWindow({
     height: 900,
     width: 1400,
@@ -43,7 +43,7 @@ const createWindow = (): void => {
   mainWindow.loadURL(MAIN_WINDOW_WEBPACK_ENTRY);
 };
 
-// 1. 選擇影片 IPC
+// 1. 選擇影片 IPC (開檔案視窗選影片)
 ipcMain.handle('dialog:openVideo', async () => {
   const result = await dialog.showOpenDialog({
     properties: ['openFile'],
@@ -55,7 +55,7 @@ ipcMain.handle('dialog:openVideo', async () => {
   return result.filePaths[0];
 });
 
-// 2. 萃取音訊 IPC (使用 execFile 避免中文路徑亂碼)
+// 2. 萃取音訊 IPC (用 FFmpeg 抽音訊)(使用 execFile 避免中文路徑亂碼)
 ipcMain.handle('ffmpeg:extractAudio', async (event, videoPath: string) => {
   return new Promise((resolve) => {
     const outputAudioPath = path.join(app.getPath('temp'), `temp_audio_${Date.now()}.wav`);
@@ -84,7 +84,7 @@ ipcMain.handle('ffmpeg:extractAudio', async (event, videoPath: string) => {
   });
 });
 
-// 3. 語音轉錄 IPC (使用 whisper-cli.exe 與智慧檔案搜尋)
+// 3. 語音轉錄 IPC (用 Whisper 辨識)(使用 whisper-cli.exe 與智慧檔案搜尋)
 ipcMain.handle('whisper:transcribe', async (event, audioPath: string) => {
   return new Promise((resolve) => {
     const whisperDir = binPath('win', 'whisper');
@@ -155,7 +155,7 @@ ipcMain.handle('whisper:transcribe', async (event, audioPath: string) => {
   });
 });
 
-// 4. 影片精準裁剪與靜音處理 IPC (改用單次 filter_complex 濾鏡，徹底解決重複與跳針)
+// 4. 影片精準裁剪與靜音處理 IPC (剪輯影片)(改用單次 filter_complex (FFmpeg)濾鏡，徹底解決重複與跳針)
 type CutPayload = {
   videoPath: string;
   retentions: { start: number; end: number }[];
@@ -267,7 +267,7 @@ ipcMain.handle('ffmpeg:cutVideo', async (event, payload: CutPayload) => {
   });
 });
 
-app.whenReady().then(() => {
+app.whenReady().then(() => {  //atom 路徑解析、開視窗、關閉
   protocol.registerFileProtocol('atom', (request, callback) => {
     let urlPath = request.url.substring(7);
     try {
